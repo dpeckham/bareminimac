@@ -8,7 +8,7 @@ class Bareminimac < Formula
   desc "Menu bar app that stops everything not part of macOS to free memory, CPU and network"
   homepage "https://github.com/dpeckham/bareminimac"
   url "https://github.com/dpeckham/bareminimac/archive/refs/tags/v1.0.0.tar.gz"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "50568f3f7b0edeb7e442a4d339f27a626b6a14bd717ce60ce4f9114257036950"
   head "https://github.com/dpeckham/bareminimac.git", branch: "main"
 
   depends_on xcode: ["16.0", :build]
