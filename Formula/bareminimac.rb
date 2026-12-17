@@ -4,7 +4,7 @@
 #   brew tap dpeckham/bareminimac https://github.com/dpeckham/bareminimac
 #   brew install dpeckham/bareminimac/bareminimac
 class Bareminimac < Formula
-  desc "Menu bar app that stops everything not part of macOS to free memory, CPU and network"
+  desc "Menu bar app that stops non-macOS processes to free memory, CPU and network"
   homepage "https://github.com/dpeckham/bareminimac"
   url "https://github.com/dpeckham/bareminimac/releases/download/v1.0.1/bareminimac-1.0.1.tar.gz"
   sha256 "2953b836f1bf3f107659475a7f96ea31425bb33e0ad95a7121f993b31a3d6315"

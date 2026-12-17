@@ -16,7 +16,7 @@ cat > Formula/bareminimac.rb <<RUBY
 #   brew tap dpeckham/bareminimac https://github.com/dpeckham/bareminimac
 #   brew install dpeckham/bareminimac/bareminimac
 class Bareminimac < Formula
-  desc "Menu bar app that stops everything not part of macOS to free memory, CPU and network"
+  desc "Menu bar app that stops non-macOS processes to free memory, CPU and network"
   homepage "https://github.com/dpeckham/bareminimac"
   url "https://github.com/dpeckham/bareminimac/releases/download/v${version}/bareminimac-${version}.tar.gz"
   sha256 "${sha}"
