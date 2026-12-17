@@ -1,0 +1,96 @@
+name: release
+
+# Pushing a tag v<version> (matching Sources/BareMinimacCore/Version.swift) releases it:
+#   1. build and test on macOS, pack the Apple silicon app (scripts/package-release.sh)
+#   2. publish the GitHub Release with the archive and checksums.txt
+#   3. regenerate Formula/bareminimac.rb for it and push that to main (this repo is its own tap)
+#   4. verify: tap this repo, brew install, brew test, and run the CLI
+#
+# workflow_dispatch with an existing tag re-runs steps 3 and 4 (e.g. after a failed formula push).
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to (re)write the formula for, e.g. v1.0.1
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      - name: Check the tag matches the source version
+        run: |
+          version="$(sed -nE 's/.*static let current = "([^"]+)".*/\1/p' Sources/BareMinimacCore/Version.swift)"
+          if [[ "v$version" != "$TAG" ]]; then
+            echo "::error::Tag $TAG does not match Version.swift ($version)"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Test, build and publish the release
+        if: github.event_name == 'push'
+        run: |
+          swift test
+          scripts/package-release.sh
+          gh release create "$TAG" dist/bareminimac-"$VERSION".tar.gz dist/checksums.txt \
+            --repo "$GITHUB_REPOSITORY" --title "Bare Minimac $VERSION" --generate-notes --verify-tag
+
+      - name: Write the formula and push it to main
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern checksums.txt --output checksums.txt --clobber
+          sha="$(awk -v name="bareminimac-$VERSION.tar.gz" '$2 == name { print $1 }' checksums.txt)"
+          [[ -n $sha ]] || { echo "::error::checksums.txt has no bareminimac-$VERSION.tar.gz"; exit 1; }
+
+          git fetch --quiet origin main
+          git checkout --quiet -B main origin/main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            scripts/write-formula.sh "$VERSION" "$sha"
+            if git diff --quiet -- Formula/bareminimac.rb; then
+              echo "Formula already describes $VERSION."
+              exit 0
+            fi
+            git commit --quiet -m "Formula: bareminimac $VERSION" -- Formula/bareminimac.rb
+            git push origin main && exit 0
+            echo "Push $attempt failed; retrying from the new tip of main."
+            git fetch --quiet origin main
+            git reset --quiet --hard origin/main
+          done
+          echo "::error::Could not push the formula in 5 attempts"
+          exit 1
+
+  verify:
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - name: Install from the tap and test
+        env:
+          FORMULA: dpeckham/bareminimac/bareminimac
+        run: |
+          brew tap dpeckham/bareminimac "https://github.com/$GITHUB_REPOSITORY"
+          # Newer Homebrew requires explicit trust for formulae from non-official taps.
+          if brew trust --help >/dev/null 2>&1; then brew trust --formula "$FORMULA"; fi
+          brew install "$FORMULA"
+          brew test "$FORMULA"
+          brew audit --formula "$FORMULA"
+          bareminimac --version
+          bareminimac scan

@@ -9,25 +9,31 @@ with a one-click way to start it all again.
 
 ## Install
 
-With [Homebrew](https://brew.sh). This repository is its own tap, so tap it by URL:
+Requires an Apple silicon Mac running macOS 14 (Sonoma) or later. Install with [Homebrew](https://brew.sh).
+This repository is its own tap, so tap it by URL:
 
 ```sh
 brew tap dpeckham/bareminimac https://github.com/dpeckham/bareminimac
-brew install bareminimac
+brew trust --formula dpeckham/bareminimac/bareminimac   # newer Homebrew asks you to trust third-party formulae
+brew install dpeckham/bareminimac/bareminimac
 open "$(brew --prefix bareminimac)/Bare Minimac.app"
 ```
 
-The formula builds from source, so it needs Xcode 16 or later and macOS 14 (Sonoma) or later. It installs:
+This installs two things:
 
-- **Bare Minimac.app** in the Homebrew prefix. To have it in `/Applications`, run
+- **Bare Minimac.app**, in the Homebrew prefix. To have it in `/Applications`, run
   `ln -sf "$(brew --prefix bareminimac)/Bare Minimac.app" /Applications/`.
 - **`bareminimac`**, a command-line tool, on your `PATH`.
 
-To start it at login, add the app in System Settings → General → Login Items.
+To start the app at login, add it in System Settings → General → Login Items.
 
-The app is built from source on your Mac rather than downloaded, because it is not notarized by Apple. A
-downloaded copy would be blocked by Gatekeeper, and getting around that would mean switching Gatekeeper's checks
-off for it.
+### Signing
+
+Releases are built by this repository's GitHub Actions workflow and published as GitHub Releases. The formula pins
+each archive's SHA-256.
+
+The app is ad-hoc signed, not notarized. Homebrew quarantines cask downloads but not formula downloads, so
+Gatekeeper is not involved and nothing has to be bypassed.
 
 To uninstall:
 
@@ -118,8 +124,8 @@ The Swift toolchain is pinned in `mise.toml`. The macOS SDK comes from Xcode.
 
 ```sh
 mise install
-scripts/build-app.sh              # -> build/Bare Minimac.app (CLI at Contents/Helpers/bareminimac)
 swift test
+scripts/build-app.sh              # -> build/Bare Minimac.app (CLI at Contents/Helpers/bareminimac)
 ```
 
 `scripts/build-app.sh debug` builds a debug app with developer hooks for testing the UI without clicking:
@@ -129,6 +135,20 @@ swift test
 - `--snapshot-dir DIR` saves a PNG of each screen.
 
 These hooks are left out of release builds.
+
+## Releasing
+
+1. Bump `AppVersion.current` in `Sources/BareMinimacCore/Version.swift` and commit.
+2. Push a matching tag, e.g. `git tag v1.2.3 && git push origin v1.2.3`.
+
+The `release` workflow then does the rest:
+
+- tests, builds and packs the app (`scripts/package-release.sh`)
+- publishes the GitHub Release
+- regenerates `Formula/bareminimac.rb` (`scripts/write-formula.sh`) and pushes it to `main`
+- installs from the tap on a clean runner and runs `brew test`, `brew audit` and the CLI
+
+If the formula push fails, re-run the formula step from the Actions tab with the tag.
 
 ## Limitations
 
