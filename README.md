@@ -1,0 +1,138 @@
+# Bare Minimac
+
+A macOS menu bar app that stops everything that is not part of macOS to free memory, CPU and network before you
+launch something demanding. That covers third-party apps and their helpers, launch agents and login items,
+background daemons, and stray command-line processes.
+
+When it finishes it shows a before/after comparison of system resources and a list of everything it stopped,
+with a one-click way to start it all again.
+
+## Install
+
+With [Homebrew](https://brew.sh). This repository is its own tap, so tap it by URL:
+
+```sh
+brew tap dpeckham/bareminimac https://github.com/dpeckham/bareminimac
+brew install bareminimac
+open "$(brew --prefix bareminimac)/Bare Minimac.app"
+```
+
+The formula builds from source, so it needs Xcode 16 or later and macOS 14 (Sonoma) or later. It installs:
+
+- **Bare Minimac.app** in the Homebrew prefix. To have it in `/Applications`, run
+  `ln -sf "$(brew --prefix bareminimac)/Bare Minimac.app" /Applications/`.
+- **`bareminimac`**, a command-line tool, on your `PATH`.
+
+To start it at login, add the app in System Settings → General → Login Items.
+
+The app is built from source on your Mac rather than downloaded, because it is not notarized by Apple. A
+downloaded copy would be blocked by Gatekeeper, and getting around that would mean switching Gatekeeper's checks
+off for it.
+
+To uninstall:
+
+```sh
+brew uninstall bareminimac
+rm -f "/Applications/Bare Minimac.app"   # only if you created the link
+```
+
+## Using it
+
+Click the leaf in the menu bar and choose **Free Up Resources…**. Bare Minimac scans and opens a review window.
+Nothing is stopped until you press **Stop**.
+
+- Items are grouped the way you think of them: an app together with its helpers, launch agents and child processes.
+- **Pre-selected:** every non-system item that runs as you.
+- **Shown but not pre-selected:**
+  - Apple apps such as Safari or Mail. They are part of macOS, but you may want them gone too.
+  - Root-owned daemons.
+  - Anything flagged **Caution**, such as network/VPN system extensions and input methods.
+- **Always Keep** (in the ⋯ menu, or the "Always keep the items I unchecked" option) adds an item to a keep list
+  that is remembered between runs. A kept item's child processes are kept too. Add your terminal or editor if you
+  are working in it.
+- Bare Minimac never stops itself, or anything it is running inside.
+
+### The results screen
+
+It compares these figures from before and after the run:
+
+- memory used and available, compressed memory, swap and memory pressure
+- CPU use and load average
+- network throughput
+- process counts
+
+It also lists each item with what was done to it. **Restart Stopped Items** reopens the apps and reloads the
+launch agents it stopped. Launch agents also come back on their own at your next login.
+
+## How "part of macOS" is decided
+
+A process is part of macOS when its executable is on the sealed, read-only system volume or the OS cryptexes:
+`/System`, `/usr` (except `/usr/local`), `/bin` and `/sbin`. Executables in Apple-owned but writable locations
+(`/Library/Apple`, `/private/var/db/com.apple.*`) must also pass the `anchor apple` code-signature check.
+
+Everything else is non-system, including Apple-signed software that is not part of the OS, such as Xcode and its
+simulators. There are two refinements:
+
+- A launchd job whose plist is outside `/System` is third-party, even if it runs `/bin/bash` or `python3`.
+- macOS binaries started by third-party code belong to that third-party item. Examples are the shell inside a
+  third-party terminal, or `git` run by an editor.
+
+If a process cannot be identified, it is left alone.
+
+## How things are stopped
+
+Each step uses the least forceful method available:
+
+1. **Third-party launch agents** in your session are unloaded with `launchctl bootout`. This stops `KeepAlive`
+   from respawning them.
+2. **Apps** are asked to quit like ⌘Q and given 10 seconds.
+   - An app still asking about unsaved changes is left alone, along with its helpers.
+   - It is reported as "Not quit yet", with a **Force Quit** button.
+   - To force quit such apps automatically, turn on the option in the review window. Unsaved work in them is lost.
+3. **Remaining processes** get SIGTERM. Any that ignore it get SIGKILL after 3 seconds.
+4. **Root-owned processes and system launchd daemons** are stopped only if you opt in.
+   - You get one administrator password prompt.
+   - The privileged script contains only validated launchd labels and PIDs.
+   - It checks each PID's start time again before signalling, so a reused PID is never hit.
+
+Before every signal, the PID and start time are checked against the process that was reviewed, so nothing else
+is affected. After the run, anything that started again, such as something relaunched by another process, is
+flagged as respawned.
+
+## Command-line tool
+
+`bareminimac` uses the same engine:
+
+```sh
+bareminimac scan [--all]          # what would be stopped: ids, memory, CPU, flags
+bareminimac stop <id> [<id>…]     # stop specific items by id; prints before/after
+bareminimac restore               # restart what earlier runs stopped
+bareminimac --version
+```
+
+`stop` deliberately has no "everything" mode. Use the app for that, so you always see the list first.
+
+## Building from a clone
+
+The Swift toolchain is pinned in `mise.toml`. The macOS SDK comes from Xcode.
+
+```sh
+mise install
+scripts/build-app.sh              # -> build/Bare Minimac.app (CLI at Contents/Helpers/bareminimac)
+swift test
+```
+
+`scripts/build-app.sh debug` builds a debug app with developer hooks for testing the UI without clicking:
+
+- `--scan` opens the window and scans.
+- `--stop id,…` stops only the named items.
+- `--snapshot-dir DIR` saves a PNG of each screen.
+
+These hooks are left out of release builds.
+
+## Limitations
+
+- Memory and CPU figures for root-owned processes cannot be read without root, so they show as "—".
+- Some items come back by design: apps relaunched by another app, or XPC services started on demand. These are
+  reported as respawned.
+- Network throughput is a 2-second, system-wide sample, so other traffic on the machine can affect it.
