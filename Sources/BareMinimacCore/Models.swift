@@ -98,6 +98,9 @@ public struct AppInfo: Sendable, Hashable {
 public struct ScanResult: Sendable {
     public var snapshot: ResourceSnapshot
     public var groups: [TargetGroup]
+
+    /// The groups the review window pre-selects; what `bareminimac --all` stops.
+    public var recommended: [TargetGroup] { groups.filter(\.defaultSelected) }
 }
 
 // MARK: Run results
@@ -146,11 +149,50 @@ public struct RestoreItem: Sendable, Codable, Hashable, Identifiable {
     }
 }
 
-public struct RunReport: Sendable, Codable, Hashable {
+public struct RunReport: Sendable, Hashable {
     public var startedAt: Date
     public var finishedAt: Date
     public var before: ResourceSnapshot
     public var after: ResourceSnapshot
     public var outcomes: [GroupOutcome]
     public var restoreItems: [RestoreItem]
+    /// Everything found by the scan after the run, whether or not it was selected.
+    public var groupsAfter: [TargetGroup]
+
+    /// What is still running that does not come with macOS, and why.
+    public var leftovers: [Leftover] { Leftover.list(groups: groupsAfter, outcomes: outcomes) }
+}
+
+/// Something that does not come with macOS and is running after a run.
+public struct Leftover: Sendable, Hashable, Identifiable {
+    public var group: TargetGroup
+    public var reason: String
+    public var id: String { group.id }
+
+    /// Leaves out Apple apps and the calling process itself.
+    public static func list(groups: [TargetGroup], outcomes: [GroupOutcome], ownPID: pid_t = getpid()) -> [Leftover] {
+        let byID = Dictionary(outcomes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return groups
+            .filter { $0.origin == .nonSystem && !$0.processes.allSatisfy { $0.pid == ownPID } }
+            .map { Leftover(group: $0, reason: reason(for: $0, outcome: byID[$0.id])) }
+    }
+
+    private static func reason(for group: TargetGroup, outcome: GroupOutcome?) -> String {
+        if let reason = group.protectedReason { return reason }
+        if let outcome {
+            switch outcome.status {
+            case .stopped: return "Started again after it was stopped."
+            case .waitingForApp: return "Has not quit yet; it may be asking about unsaved changes."
+            case let .failed(message), let .skipped(message): return message
+            case .partial:
+                return group.adminPartCount > 0
+                    ? "Has root-owned parts, which need administrator rights to stop."
+                    : "Some of its processes are still running."
+            }
+        }
+        if group.kept { return "On your Always Keep list." }
+        if let caution = group.caution { return caution }
+        if group.requiresAdmin { return "Root-owned; needs administrator rights to stop." }
+        return "Not there when the run began."
+    }
 }

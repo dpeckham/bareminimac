@@ -2,14 +2,15 @@ import AppKit
 import BareMinimacCore
 
 /// Command-line front end to the same engine the menu bar app uses.
-/// `stop` only ever acts on groups named explicitly; there is deliberately no "stop everything" flag here.
+/// `stop` only acts on groups named explicitly; `--all` acts on the groups the app would pre-select.
 @MainActor
 enum CLI {
     static let usage = """
     usage:
+      bareminimac --all [--force-quit]    stop everything recommended ("selected" in scan), without asking
       bareminimac scan [--all]            list non-system targets (--all: include each process)
       bareminimac stop <group-id>...      stop the named groups (ids as printed by scan)
-          [--force-quit]                       force quit apps that do not quit within 10 s
+          [--force-quit]                  force quit apps that do not quit within 10 s (loses unsaved work)
       bareminimac restore                 restart agents and apps stopped by earlier runs
       bareminimac --version
     """
@@ -19,6 +20,7 @@ enum CLI {
         guard let command = args.first else { print(usage); return 64 }
         args.removeFirst()
         switch command {
+        case "--all": return await stopRecommended(args)
         case "scan": return await scan(verbose: args.contains("--all"))
         case "stop": return await stop(args)
         case "restore": return await restore()
@@ -28,8 +30,19 @@ enum CLI {
         }
     }
 
+    /// The app's Always Keep list, or nil (after explaining why) if it cannot be read.
+    static func keepKeys() -> Set<String>? {
+        do {
+            return Set(try KeepList.load().map(\.id))
+        } catch {
+            fputs("Could not read the Always Keep list: \(error.localizedDescription)\n", stderr)
+            return nil
+        }
+    }
+
     static func scan(verbose: Bool) async -> Int32 {
-        let result = await Scanner.scan(apps: RunningApps.snapshot(), options: .init())
+        guard let keepKeys = keepKeys() else { return 1 }
+        let result = await Scanner.scan(apps: RunningApps.snapshot(), options: .init(keepKeys: keepKeys))
         printSnapshot("Now", result.snapshot)
         print("")
         for kind in GroupKind.allCases {
@@ -57,6 +70,24 @@ enum CLI {
         return 0
     }
 
+    static func stopRecommended(_ args: [String]) async -> Int32 {
+        // This stops a lot at once, so refuse anything unexpected instead of ignoring it.
+        guard args.allSatisfy({ $0 == "--force-quit" }) else { print(usage); return 64 }
+        guard let keepKeys = keepKeys() else { return 1 }
+        print("Measuring before…")
+        let scan = await Scanner.scan(apps: RunningApps.snapshot(), options: .init(keepKeys: keepKeys))
+        let selected = scan.recommended
+        guard !selected.isEmpty else {
+            print("Nothing to stop.")
+            printLeftovers(Leftover.list(groups: scan.groups, outcomes: []))
+            return 0
+        }
+        print("Stopping \(selected.count) item\(selected.count == 1 ? "" : "s"): \(selected.map(\.displayName).joined(separator: ", "))")
+        let report = await run(selected, before: scan.snapshot, forceQuit: args.contains("--force-quit"), keepKeys: keepKeys)
+        printLeftovers(report.leftovers)
+        return exitStatus(report)
+    }
+
     static func stop(_ args: [String]) async -> Int32 {
         let ids = Set(args.filter { !$0.hasPrefix("--") })
         guard !ids.isEmpty else { print(usage); return 64 }
@@ -70,10 +101,15 @@ enum CLI {
         }
         guard selected.contains(where: \.isSelectable) else { return 1 }
 
+        return exitStatus(await run(selected, before: scan.snapshot, forceQuit: args.contains("--force-quit")))
+    }
+
+    static func run(_ selected: [TargetGroup], before: ResourceSnapshot, forceQuit: Bool, keepKeys: Set<String> = []) async -> RunReport {
         var options = Executor.Options()
-        options.forceQuitUnresponsiveApps = args.contains("--force-quit")
+        options.forceQuitUnresponsiveApps = forceQuit
+        options.keepKeys = keepKeys
         let executor = Executor(options: options) { print($0) }
-        let report = await executor.run(groups: selected, before: scan.snapshot)
+        let report = await executor.run(groups: selected, before: before)
         try? RestoreStore().merge(report.restoreItems)
 
         print("")
@@ -84,7 +120,22 @@ enum CLI {
             print("\(outcome.displayName): \(outcome.status)\(outcome.respawnedCount > 0 ? " (\(outcome.respawnedCount) respawned)" : "")")
             for action in outcome.actions { print("    \(action)") }
         }
-        return report.outcomes.allSatisfy(\.status.isSuccess) ? 0 : 2
+        return report
+    }
+
+    static func exitStatus(_ report: RunReport) -> Int32 {
+        report.outcomes.allSatisfy(\.status.isSuccess) ? 0 : 2
+    }
+
+    static func printLeftovers(_ leftovers: [Leftover]) {
+        print("")
+        guard !leftovers.isEmpty else { print("Nothing else is running that is not part of macOS."); return }
+        print("Still running, not part of macOS (\(leftovers.count)):")
+        for item in leftovers {
+            let memory = item.group.footprintKnown ? Format.bytes(item.group.totalFootprint) : "?"
+            print("  \(item.group.displayName)  [\(item.group.processes.count) proc, \(memory)]  id=\(item.id)")
+            print("      \(item.reason)")
+        }
     }
 
     static func restore() async -> Int32 {

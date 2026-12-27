@@ -218,3 +218,67 @@ import Foundation
         #expect(store.load() == [agent, app])
     }
 }
+
+@Suite struct RecommendationTests {
+    private func group(_ id: String, _ change: (inout TargetGroup) -> Void = { _ in }) -> TargetGroup {
+        var group = TargetGroup(
+            id: id, displayName: id, kind: .app, origin: .nonSystem, bundlePath: nil, bundleID: nil, processes: [],
+            launchdJobs: [], appPIDs: [], requiresAdmin: false, caution: nil, protectedReason: nil, kept: false
+        )
+        change(&group)
+        return group
+    }
+
+    @Test func recommendsOnlyPlainUserItems() async {
+        let (snapshot, _) = await ResourceSampler.measure(window: .milliseconds(50))
+        let result = ScanResult(snapshot: snapshot, groups: [
+            group("plain"),
+            group("kept") { $0.kept = true },
+            group("apple") { $0.origin = .appleApp },
+            group("admin") { $0.requiresAdmin = true },
+            group("caution") { $0.caution = "VPN" },
+            group("protected") { $0.protectedReason = "host" },
+        ])
+        #expect(result.recommended.map(\.id) == ["plain"])
+    }
+
+    @Test func leftoversExplainEverythingExceptAppleAppsAndSelf() {
+        func process(_ pid: pid_t) -> ProcessEntry {
+            ProcessEntry(pid: pid, ppid: 1, realUID: getuid(), startMicros: 1, name: "p", path: nil, isSystemBinaryChild: false)
+        }
+        func outcome(_ id: String, _ status: OutcomeStatus) -> GroupOutcome {
+            GroupOutcome(id: id, displayName: id, kind: .app, processCount: 1, footprint: 0, footprintKnown: false,
+                         cpuPercent: 0, actions: [], status: status, respawnedCount: 0)
+        }
+        let groups = [
+            group("self") { $0.processes = [process(99)]; $0.protectedReason = "self" },
+            group("apple") { $0.processes = [process(2)]; $0.origin = .appleApp },
+            group("terminal") { $0.processes = [process(3)]; $0.protectedReason = "host" },
+            group("kept") { $0.processes = [process(4)]; $0.kept = true },
+            group("vpn") { $0.processes = [process(5)]; $0.caution = "VPN"; $0.requiresAdmin = true },
+            group("daemon") { $0.processes = [process(6)]; $0.requiresAdmin = true },
+            group("unsaved") { $0.processes = [process(7)] },
+            group("respawned") { $0.processes = [process(8)] },
+            group("new") { $0.processes = [process(9)] },
+        ]
+        let left = Leftover.list(groups: groups, outcomes: [outcome("unsaved", .waitingForApp), outcome("respawned", .stopped)], ownPID: 99)
+        #expect(left.map(\.id) == ["terminal", "kept", "vpn", "daemon", "unsaved", "respawned", "new"])
+        #expect(left.map(\.reason) == [
+            "host", "On your Always Keep list.", "VPN", "Root-owned; needs administrator rights to stop.",
+            "Has not quit yet; it may be asking about unsaved changes.", "Started again after it was stopped.",
+            "Not there when the run began.",
+        ])
+    }
+
+    @Test func keepListReadsAppPreferencesAndRejectsGarbage() throws {
+        let domain = "io.github.dpeckham.BareMinimac.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        #expect(try KeepList.load(domain: domain).isEmpty)
+        let entries = [KeepEntry(id: "app:com.example.editor", name: "Editor")]
+        defaults.set(try JSONEncoder().encode(entries), forKey: KeepList.defaultsKey)
+        #expect(try KeepList.load(domain: domain) == entries)
+        defaults.set(Data("nope".utf8), forKey: KeepList.defaultsKey)
+        #expect(throws: (any Error).self) { try KeepList.load(domain: domain) }
+    }
+}

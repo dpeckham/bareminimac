@@ -110,13 +110,25 @@ flagged as respawned.
 `bareminimac` uses the same engine:
 
 ```sh
+bareminimac --all                 # stop everything recommended, without asking; prints before/after and what is left
 bareminimac scan [--all]          # what would be stopped: ids, memory, CPU, flags
 bareminimac stop <id> [<id>…]     # stop specific items by id; prints before/after
 bareminimac restore               # restart what earlier runs stopped
 bareminimac --version
 ```
 
-`stop` deliberately has no "everything" mode. Use the app for that, so you always see the list first.
+`bareminimac --all` accepts the recommendations: it stops exactly the items the app would pre-select, which `scan`
+marks `selected`. Run `scan` first to preview them.
+
+- It leaves Apple apps, root-owned daemons, **Caution** items and your **Always Keep** list alone, and never asks
+  for a password.
+- It ends with a list of everything still running that is not part of macOS, and why: kept, root-owned, not quit
+  yet, started again, and so on. Apple apps are not listed.
+- It never stops the terminal it runs in. Under `tmux` or `screen` it can only see the multiplexer, so add your
+  terminal app to **Always Keep**.
+- Apps still open after 10 seconds, usually because of unsaved changes, are left running. Add `--force-quit` to
+  force quit them and lose that work. The app's own force-quit setting does not apply here.
+- The exit status is 0 if everything stopped and 2 if something is still running.
 
 ## Building from a clone
 

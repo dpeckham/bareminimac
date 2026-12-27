@@ -1,15 +1,9 @@
 import BareMinimacCore
 import Foundation
 
-/// An item the user wants left running.
-struct KeepEntry: Codable, Hashable, Identifiable {
-    var id: String
-    var name: String
-}
-
 /// User preferences, stored in UserDefaults.
 struct Settings {
-    private static let keepListKey = "keepList"
+    private static let keepListKey = KeepList.defaultsKey
     private static let forceQuitKey = "forceQuitUnresponsiveApps"
 
     static var keepList: [KeepEntry] {

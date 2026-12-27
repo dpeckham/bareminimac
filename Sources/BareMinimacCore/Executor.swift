@@ -159,7 +159,8 @@ public final class Executor {
             before: before,
             after: after.snapshot,
             outcomes: outcomes,
-            restoreItems: restorable
+            restoreItems: restorable,
+            groupsAfter: after.groups
         )
     }
 

@@ -49,7 +49,7 @@ final class AppModel: ObservableObject {
         let options = Scanner.Options(keepKeys: Set(keepList.map(\.id)))
         Task {
             let result = await Task.detached { await Scanner.scan(apps: apps, options: options) }.value
-            selection = Set(result.groups.filter(\.defaultSelected).map(\.id))
+            selection = Set(result.recommended.map(\.id))
             useAdminRights = result.groups.contains { selection.contains($0.id) && $0.requiresAdmin }
             phase = .review(result)
         }
