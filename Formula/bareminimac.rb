@@ -6,8 +6,8 @@
 class Bareminimac < Formula
   desc "Menu bar app that stops non-macOS processes to free memory, CPU and network"
   homepage "https://github.com/dpeckham/bareminimac"
-  url "https://github.com/dpeckham/bareminimac/releases/download/v1.1.0/bareminimac-1.1.0.tar.gz"
-  sha256 "f591dd43d8d759dd776f7da7d39bceec32f7ec8225ae55b1739bcf5fa9c1ac57"
+  url "https://github.com/dpeckham/bareminimac/releases/download/v1.2.0/bareminimac-1.2.0.tar.gz"
+  sha256 "dc812d31b876ef67aa6fb08d2337b70a0d3ff306fd0618d8c8f1b9694315447a"
 
   depends_on arch: :arm64
   depends_on macos: :sonoma
