@@ -110,6 +110,7 @@ flagged as respawned.
 `bareminimac` uses the same engine:
 
 ```sh
+bareminimac --ui                  # open the menu bar app
 bareminimac --all                 # stop everything recommended, without asking; prints before/after and what is left
 bareminimac scan [--all]          # what would be stopped: ids, memory, CPU, flags
 bareminimac stop <id> [<id>…]     # stop specific items by id; prints before/after

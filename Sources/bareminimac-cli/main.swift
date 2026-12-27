@@ -7,6 +7,7 @@ import BareMinimacCore
 enum CLI {
     static let usage = """
     usage:
+      bareminimac --ui                    open the menu bar app
       bareminimac --all [--force-quit]    stop everything recommended ("selected" in scan), without asking
       bareminimac scan [--all]            list non-system targets (--all: include each process)
       bareminimac stop <group-id>...      stop the named groups (ids as printed by scan)
@@ -20,6 +21,7 @@ enum CLI {
         guard let command = args.first else { print(usage); return 64 }
         args.removeFirst()
         switch command {
+        case "--ui": return await openApp(args)
         case "--all": return await stopRecommended(args)
         case "scan": return await scan(verbose: args.contains("--all"))
         case "stop": return await stop(args)
@@ -28,6 +30,26 @@ enum CLI {
         case "--help", "-h", "help": print(usage); return 0
         default: print(usage); return 64
         }
+    }
+
+    /// Opens the app bundle this tool ships in (Contents/Helpers/bareminimac), or the copy already running.
+    static func openApp(_ args: [String]) async -> Int32 {
+        guard args.isEmpty else { print(usage); return 64 }
+        // Homebrew puts a symlink on PATH, so resolve it before looking for the enclosing bundle.
+        let app = Bundle.main.executableURL?.resolvingSymlinksInPath()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        guard let app, app.pathExtension == "app" else {
+            fputs("Could not find Bare Minimac.app: this copy of bareminimac is not inside it.\n", stderr)
+            return 1
+        }
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: app, configuration: .init())
+        } catch {
+            fputs("Could not open \(app.path): \(error.localizedDescription)\n", stderr)
+            return 1
+        }
+        print("Bare Minimac is running. Click the leaf in the menu bar.")
+        return 0
     }
 
     /// The app's Always Keep list, or nil (after explaining why) if it cannot be read.
